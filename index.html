@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mega Tris Ultimate</title>
+
+<style>
+:root{
+    --bg:#0f172a;
+    --panel:#1e293b;
+    --cell:#334155;
+    --accent:#38bdf8;
+    --x:#3b82f6;
+    --o:#ef4444;
+}
+
+*{
+    box-sizing:border-box;
+    margin:0;
+    padding:0;
+}
+
+body{
+    background:var(--bg);
+    color:white;
+    font-family:system-ui;
+    min-height:100vh;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    padding:20px;
+}
+
+h1{
+    margin-bottom:20px;
+}
+
+#topbar{
+    display:flex;
+    gap:10px;
+    flex-wrap:wrap;
+    justify-content:center;
+    margin-bottom:20px;
+}
+
+button,select{
+    padding:10px 15px;
+    border:none;
+    border-radius:8px;
+    cursor:pointer;
+}
+
+#status{
+    font-size:20px;
+    margin-bottom:10px;
+}
+
+#score{
+    margin-bottom:20px;
+}
+
+#megaBoard{
+    display:grid;
+    grid-template-columns:repeat(3,auto);
+    gap:12px;
+}
+
+.board{
+    background:var(--panel);
+    padding:5px;
+    border-radius:10px;
+    border:3px solid #444;
+    display:grid;
+    grid-template-columns:repeat(3,70px);
+    grid-template-rows:repeat(3,70px);
+    gap:3px;
+    transition:.3s;
+}
+
+.board.active{
+    border-color:var(--accent);
+    box-shadow:0 0 15px var(--accent);
+}
+
+.board.winX{
+    background:rgba(59,130,246,.4);
+}
+
+.board.winO{
+    background:rgba(239,68,68,.4);
+}
+
+.cell{
+    background:var(--cell);
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    font-size:36px;
+    cursor:pointer;
+    border-radius:6px;
+    transition:.2s;
+}
+
+.cell:hover{
+    transform:scale(1.05);
+}
+
+@keyframes pop{
+    from{
+        transform:scale(0);
+    }
+    to{
+        transform:scale(1);
+    }
+}
+
+.played{
+    animation:pop .2s;
+}
+
+@media(max-width:700px){
+
+    .board{
+        grid-template-columns:repeat(3,55px);
+        grid-template-rows:repeat(3,55px);
+    }
+
+    .cell{
+        font-size:28px;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<h1>MEGA TRIS ULTIMATE</h1>
+
+<div id="topbar">
+
+<select id="mode">
+<option value="pvp">Giocatore vs Giocatore</option>
+<option value="ai">Giocatore vs IA</option>
+</select>
+
+<button onclick="newGame()">
+Nuova Partita
+</button>
+
+<button onclick="resetStats()">
+Reset Statistiche
+</button>
+
+</div>
+
+<div id="status"></div>
+<div id="score"></div>
+
+<div id="megaBoard"></div>
+
+<script>
+
+const megaBoard =
+document.getElementById("megaBoard");
+
+const statusText =
+document.getElementById("status");
+
+const scoreText =
+document.getElementById("score");
+
+const mode =
+document.getElementById("mode");
+
+let boards;
+let boardWins;
+
+let currentPlayer;
+let activeBoard;
+let gameEnded;
+
+let stats =
+JSON.parse(
+localStorage.getItem("megaStats")
+)||{
+x:0,
+o:0,
+draw:0,
+aiLevel:1
+};
+
+const winLines=[
+[0,1,2],
+[3,4,5],
+[6,7,8],
+[0,3,6],
+[1,4,7],
+[2,5,8],
+[0,4,8],
+[2,4,6]
+];
+
+function saveStats(){
+localStorage.setItem(
+"megaStats",
+JSON.stringify(stats)
+);
+}
+
+function updateScore(){
+
+scoreText.innerHTML=
+`
+X: ${stats.x}
+|
+O: ${stats.o}
+|
+Pareggi: ${stats.draw}
+|
+Livello IA:
+${stats.aiLevel}
+`;
+}
+
+function createBoards(){
+
+megaBoard.innerHTML="";
+
+boards=[];
+boardWins=[];
+
+for(let b=0;b<9;b++){
+
+boards.push(
+Array(9).fill("")
+);
+
+boardWins.push("");
+
+const board =
+document.createElement("div");
+
+board.className="board";
+
+for(let c=0;c<9;c++){
+
+const cell=
+document.createElement("div");
+
+cell.className="cell";
+
+cell.dataset.board=b;
+cell.dataset.cell=c;
+
+cell.onclick=play;
+
+board.appendChild(cell);
+}
+
+megaBoard.appendChild(board);
+}
+
+highlight();
+}
+
+function play(){
+
+if(gameEnded) return;
+
+const board =
+Number(this.dataset.board);
+
+const cell =
+Number(this.dataset.cell);
+
+makeMove(board,cell);
+
+if(
+!gameEnded &&
+mode.value==="ai" &&
+currentPlayer==="O"
+){
+setTimeout(aiMove,400);
+}
+}
+
+function makeMove(board,cell){
+
+if(
+activeBoard!==-1 &&
+activeBoard!==board
+)return;
+
+if(boardWins[board]!=="")
+return;
+
+if(boards[board][cell]!=="")
+return;
+
+boards[board][cell]=currentPlayer;
+
+const htmlBoard=
+document.querySelectorAll(".board")[board];
+
+const htmlCell=
+htmlBoard.children[cell];
+
+htmlCell.textContent=
+currentPlayer;
+
+htmlCell.classList.add("played");
+
+checkLocal(board);
+
+if(checkGlobal()){
+
+statusText.textContent=
+"Vittoria " +
+currentPlayer;
+
+if(currentPlayer==="X")
+stats.x++;
+else
+stats.o++;
+
+saveStats();
+updateScore();
+
+gameEnded=true;
+return;
+}
+
+activeBoard=cell;
+
+if(
+boardWins[activeBoard]!=="" ||
+boards[activeBoard]
+.every(v=>v!=="")
+){
+activeBoard=-1;
+}
+
+currentPlayer=
+currentPlayer==="X"
+?"O"
+:"X";
+
+statusText.textContent=
+"Turno: "+
+currentPlayer;
+
+highlight();
+}
+
+function checkLocal(board){
+
+for(const line of winLines){
+
+const[a,b,c]=line;
+
+if(
+boards[board][a] &&
+boards[board][a]===
+boards[board][b] &&
+boards[board][b]===
+boards[board][c]
+){
+
+boardWins[board]=
+boards[board][a];
+
+const html=
+document.querySelectorAll(".board")[board];
+
+html.classList.add(
+boardWins[board]==="X"
+?"winX"
+:"winO"
+);
+
+break;
+}
+}
+}
+
+function checkGlobal(){
+
+for(const line of winLines){
+
+const[a,b,c]=line;
+
+if(
+boardWins[a] &&
+boardWins[a]===boardWins[b] &&
+boardWins[b]===boardWins[c]
+){
+return true;
+}
+}
+
+return false;
+}
+
+function highlight(){
+
+document
+.querySelectorAll(".board")
+.forEach(
+b=>b.classList.remove("active")
+);
+
+if(activeBoard===-1){
+
+document
+.querySelectorAll(".board")
+.forEach((b,i)=>{
+
+if(
+boardWins[i]===""
+){
+b.classList.add("active");
+}
+});
+}
+else{
+
+document
+.querySelectorAll(".board")
+[activeBoard]
+.classList.add("active");
+}
+}
+
+function aiMove(){
+
+// verrà sostituita
+// dalla IA adattiva
+}
+
+function newGame(){
+
+currentPlayer="X";
+activeBoard=-1;
+gameEnded=false;
+
+createBoards();
+
+statusText.textContent=
+"Turno: X";
+
+highlight();
+}
+
+function resetStats(){
+
+stats={
+x:0,
+o:0,
+draw:0,
+aiLevel:1
+};
+
+saveStats();
+updateScore();
+}
+
+updateScore();
+newGame();
+
+</script>
+
+</body>
+</html>
